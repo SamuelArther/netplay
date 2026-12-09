@@ -611,6 +611,13 @@ impl NetTransport {
     pub fn poll_event(&mut self) -> Option<ServerEvent> {
         self.sig.try_event()
     }
+
+    /// Send a small JSON note to player `to` through the matchmaker (it
+    /// arrives as a `ServerEvent::Signal`). Handy for chat or end-of-game
+    /// stats. Not for game inputs: those go through the session.
+    pub fn send_note(&self, to: u8, data: Value) {
+        self.sig.send_json(&json!({ "t": "signal", "to": to, "data": data }));
+    }
 }
 
 impl Transport for NetTransport {

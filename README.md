@@ -138,6 +138,29 @@ NETPLAY_SKIP_LIVE=1 cargo test  # everything except the live-server test
 What can't be tested from one computer: punching between two *different*
 houses. That needs a real friend.
 
+## Testing between two real networks: netplay-probe
+
+`client/examples/netplay-probe.rs` is a tiny console program for trying
+netplay between two real computers (no Rust needed on the other one).
+`netplay-probe host` makes a room and shows the code; `netplay-probe join CODE`
+joins (or double-click it and type H / the code). Both play `CounterGame`
+for about 60 seconds through the real matchmaker, STUN and hole punching,
+then print: connection type (DIRECT or RELAY), a router check (two STUN
+servers: same outside port = friendly router, different = "symmetric", which
+usually needs the relay), ping, packet loss, rollbacks, and IN SYNC / DESYNC.
+The result is also appended to `netplay-probe-log.txt` next to the exe.
+
+Build a self-contained exe (only uses DLLs every Windows PC has):
+
+```
+cd client
+set RUSTFLAGS=-C target-feature=+crt-static
+cargo build --release --example netplay-probe
+```
+
+Note: the ping is measured at game speed (packets go out once per frame), so
+it never reads below about 17 ms even on the same computer.
+
 ## The server
 
 `server/index.js`, deployed with `bash server/deploy.sh` (reads the
