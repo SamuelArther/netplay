@@ -73,7 +73,13 @@ pub fn scripted_input(slot: u8, n: u32, input_size: usize) -> Vec<u8> {
 /// every `interval`-th frame up to `frames`, if each player in `slots`
 /// presses `scripted_input(slot, n)` for their n-th press and presses take
 /// effect `input_delay` frames later.
-pub fn reference_hashes(slots: &[u8], input_size: usize, input_delay: u32, frames: u32, interval: u32) -> BTreeMap<u32, u64> {
+pub fn reference_hashes(
+    slots: &[u8],
+    input_size: usize,
+    input_delay: u32,
+    frames: u32,
+    interval: u32,
+) -> BTreeMap<u32, u64> {
     let num_slots = *slots.iter().max().unwrap() as usize + 1;
     let mut emu = CounterGame::default();
     let mut out = BTreeMap::new();

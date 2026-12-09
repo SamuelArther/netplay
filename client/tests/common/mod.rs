@@ -170,15 +170,14 @@ fn serve(stream: TcpStream, state: Arc<Mutex<State>>, stop: Arc<AtomicBool>) {
     // goodbye: tell the room
     let mut st = state.lock().unwrap();
     st.conns.remove(&conn);
-    if let Some(code) = room_code.take() {
-        if let Some(room) = st.rooms.get_mut(&code) {
-            if let Some(i) = room.members.iter().position(|m| m.conn == conn) {
-                let m = room.members.remove(i);
-                let others: Vec<u64> = room.members.iter().map(|m| m.conn).collect();
-                for o in others {
-                    send(&st, o, json!({"t":"left","slot":m.slot,"name":m.name}));
-                }
-            }
+    if let Some(code) = room_code.take()
+        && let Some(room) = st.rooms.get_mut(&code)
+        && let Some(i) = room.members.iter().position(|m| m.conn == conn)
+    {
+        let m = room.members.remove(i);
+        let others: Vec<u64> = room.members.iter().map(|m| m.conn).collect();
+        for o in others {
+            send(&st, o, json!({"t":"left","slot":m.slot,"name":m.name}));
         }
     }
 }
@@ -259,7 +258,8 @@ fn on_binary(st: &mut State, conn: u64, code: &str, bytes: &[u8]) {
     let to = bytes[0];
     let mut out = bytes.to_vec();
     out[0] = me;
-    let targets: Vec<u64> = room.members.iter().filter(|m| m.conn != conn && (to == 255 || m.slot == to)).map(|m| m.conn).collect();
+    let targets: Vec<u64> =
+        room.members.iter().filter(|m| m.conn != conn && (to == 255 || m.slot == to)).map(|m| m.conn).collect();
     for t in targets {
         if let Some(tx) = st.conns.get(&t) {
             let _ = tx.send(Message::binary(out.clone()));

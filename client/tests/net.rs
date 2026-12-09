@@ -65,11 +65,16 @@ fn full_game(server: &MockServer, direct: &[bool], target: u32) -> Vec<Vec<(u8, 
                 assert_eq!(start.config, config);
                 assert_eq!(start.players.len(), total);
                 let (transport, mut cfg) = lobby.connect(&start).unwrap();
-                let paths: Vec<(u8, PathKind)> =
-                    start.players.iter().filter(|p| p.slot as usize != i).map(|p| (p.slot, transport.path(p.slot).unwrap())).collect();
+                let paths: Vec<(u8, PathKind)> = start
+                    .players
+                    .iter()
+                    .filter(|p| p.slot as usize != i)
+                    .map(|p| (p.slot, transport.path(p.slot).unwrap()))
+                    .collect();
                 cfg.disconnect_ticks = 2000;
                 // make the network worse on purpose: 10% lost, 12-20 ms late
-                let lossy = Lossy::new(transport, 0.10, Duration::from_millis(12), Duration::from_millis(8), 100 + i as u64);
+                let lossy =
+                    Lossy::new(transport, 0.10, Duration::from_millis(12), Duration::from_millis(8), 100 + i as u64);
                 let session = Session::new(cfg, lossy).unwrap();
                 let (hashes, stats) = play(session, INPUT, target, TICK, done, total);
                 (paths, hashes, stats)

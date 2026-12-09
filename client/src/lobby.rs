@@ -143,7 +143,10 @@ pub enum NetError {
     Connect(String),
     /// The matchmaker said no (room full, wrong game...). `msg` is written
     /// for people, show it as-is.
-    Server { code: String, msg: String },
+    Server {
+        code: String,
+        msg: String,
+    },
     /// The matchmaker connection dropped.
     Closed(String),
     Timeout(&'static str),
@@ -216,10 +219,8 @@ impl Lobby {
                 cands.push(SocketAddr::new(ip, port));
             }
             cands.push(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
-            if let Some(p) = public_addr {
-                if !cands.contains(&p) {
-                    cands.push(p);
-                }
+            if let Some(p) = public_addr.filter(|p| !cands.contains(p)) {
+                cands.push(p);
             }
         }
 
@@ -379,7 +380,12 @@ impl Lobby {
         Ok(self.start.clone().unwrap())
     }
 
-    fn wait_until(&mut self, timeout: Duration, what: &'static str, done: impl Fn(&Lobby) -> bool) -> Result<(), NetError> {
+    fn wait_until(
+        &mut self,
+        timeout: Duration,
+        what: &'static str,
+        done: impl Fn(&Lobby) -> bool,
+    ) -> Result<(), NetError> {
         let deadline = Instant::now() + timeout;
         loop {
             for ev in self.poll() {
@@ -462,22 +468,30 @@ impl Lobby {
             }
         }
 
-        let mut cfg = SessionConfig::new(
-            &start.players.iter().map(|p| p.slot).collect::<Vec<_>>(),
-            me,
-            self.input_size as usize,
-        );
+        let mut cfg =
+            SessionConfig::new(&start.players.iter().map(|p| p.slot).collect::<Vec<_>>(), me, self.input_size as usize);
         cfg.input_delay = start.config.input_delay;
         cfg.max_prediction = start.config.max_prediction;
         cfg.hash_interval = start.config.hash_interval;
-        let transport = NetTransport { sock: self.sock, sig: self.sig, paths, answer_punches: self.opts.direct, buf: vec![0; 1500] };
+        let transport = NetTransport {
+            sock: self.sock,
+            sig: self.sig,
+            paths,
+            answer_punches: self.opts.direct,
+            buf: vec![0; 1500],
+        };
         Ok((transport, cfg))
     }
 }
 
 /// Wait for the first server message `pick` likes. Errors and closes end
 /// the wait early.
-fn wait_for<T>(sig: &Signaling, timeout: Duration, what: &'static str, mut pick: impl FnMut(ServerEvent) -> Option<T>) -> Result<T, NetError> {
+fn wait_for<T>(
+    sig: &Signaling,
+    timeout: Duration,
+    what: &'static str,
+    mut pick: impl FnMut(ServerEvent) -> Option<T>,
+) -> Result<T, NetError> {
     let deadline = Instant::now() + timeout;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -623,7 +637,7 @@ impl Transport for NetTransport {
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::ConnectionReset => continue, // Windows ICMP noise
-                Err(_) => break,                                             // WouldBlock = nothing left
+                Err(_) => break,                                              // WouldBlock = nothing left
             }
         }
         self.sig.try_relay()

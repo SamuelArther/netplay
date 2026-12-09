@@ -23,7 +23,12 @@ fn players(net: &SimNet, slots: &[u8], tweak: impl Fn(&mut SessionConfig)) -> Ve
         .map(|&slot| {
             let mut cfg = SessionConfig::new(slots, slot, INPUT);
             tweak(&mut cfg);
-            Player { session: Session::new(cfg, net.endpoint(slot)).unwrap(), emu: CounterGame::default(), start_tick: 0, slot }
+            Player {
+                session: Session::new(cfg, net.endpoint(slot)).unwrap(),
+                emu: CounterGame::default(),
+                start_tick: 0,
+                slot,
+            }
         })
         .collect()
 }

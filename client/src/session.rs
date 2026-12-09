@@ -120,7 +120,7 @@ impl SessionConfig {
         if sorted.len() != self.slots.len() {
             return bad("a slot is listed twice");
         }
-        if self.slots.iter().any(|&s| s >= 255) {
+        if self.slots.contains(&255) {
             return bad("slot 255 is reserved");
         }
         if !self.slots.contains(&self.local_slot) {
@@ -174,11 +174,9 @@ pub enum SessionError {
 impl fmt::Display for SessionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SessionError::Desync { frame, local, remote, slot } => write!(
-                f,
-                "desync at frame {frame}: our state {local:016x}, player {} has {remote:016x}",
-                slot + 1
-            ),
+            SessionError::Desync { frame, local, remote, slot } => {
+                write!(f, "desync at frame {frame}: our state {local:016x}, player {} has {remote:016x}", slot + 1)
+            }
             SessionError::Disconnected { slot } => write!(f, "lost connection to player {}", slot + 1),
             SessionError::PeerQuit { slot } => write!(f, "player {} left the game", slot + 1),
             SessionError::BadConfig(m) => write!(f, "bad netplay settings: {m}"),
@@ -595,7 +593,7 @@ impl<T: Transport> Session<T> {
     /// The emulator is now at the start of `frame`. Take a fingerprint if
     /// it's a checking frame.
     fn maybe_hash<E: Emulator>(&mut self, emu: &mut E, frame: u32) {
-        if frame % self.cfg.hash_interval == 0 {
+        if frame.is_multiple_of(self.cfg.hash_interval) {
             self.pending_hashes.insert(frame, emu.state_hash());
         }
     }
@@ -688,11 +686,7 @@ impl<T: Transport> Session<T> {
     // ---- bookkeeping --------------------------------------------------------
 
     fn min_remote(&self) -> u32 {
-        self.peers
-            .iter()
-            .map(|p| self.logs[p.slot as usize].as_ref().unwrap().next())
-            .min()
-            .unwrap_or(u32::MAX)
+        self.peers.iter().map(|p| self.logs[p.slot as usize].as_ref().unwrap().next()).min().unwrap_or(u32::MAX)
     }
 
     fn min_all(&self) -> u32 {

@@ -49,7 +49,9 @@ pub struct RoomGame {
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum ServerEvent {
     /// We're connected to room `code`.
-    Room { code: String },
+    Room {
+        code: String,
+    },
     /// Our hello was accepted: we're player `slot`.
     Welcome {
         slot: u8,
@@ -59,7 +61,10 @@ pub enum ServerEvent {
         #[serde(default)]
         code: Option<String>,
     },
-    Joined { slot: u8, name: String },
+    Joined {
+        slot: u8,
+        name: String,
+    },
     Left {
         slot: u8,
         #[serde(default)]
@@ -85,7 +90,9 @@ pub enum ServerEvent {
     Pong {},
     /// The connection ended (made by us, not the server).
     #[serde(skip)]
-    Closed { reason: String },
+    Closed {
+        reason: String,
+    },
     /// Something newer than this client understands.
     #[serde(other)]
     Unknown,
@@ -206,10 +213,9 @@ fn run(
         }
         if last_ping.elapsed() >= PING_EVERY {
             last_ping = Instant::now();
-            if let Err(e) = ws.write(Message::text(r#"{"t":"ping"}"#)) {
-                if !is_would_block(&e) {
-                    return closed(e.to_string());
-                }
+            match ws.write(Message::text(r#"{"t":"ping"}"#)) {
+                Err(e) if !is_would_block(&e) => return closed(e.to_string()),
+                _ => {}
             }
         }
         match ws.flush() {

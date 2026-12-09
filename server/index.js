@@ -18,7 +18,7 @@
 //   GET  /join/OREO-4827 (WebSocket) join an existing room
 //
 // Messages on the WebSocket:
-//   Text messages are JSON "control" messages (see PROTOCOL.md).
+//   Text messages are JSON "control" messages (see README.md).
 //   Binary messages are relayed game packets:
 //     first byte = which player slot it is FOR (255 = everyone else).
 //     The server swaps that byte for the slot it came FROM and passes it on.
