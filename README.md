@@ -1,5 +1,7 @@
 # netplay
 
+> The shared online multiplayer for **[fROM0](https://github.com/SamuelArther/fROM0)**, Samuel's family of from-scratch emulators. Website: https://samuelarther.github.io/fROM0/ · Status: server live, client library done, being wired into each emulator
+
 Online multiplayer for Samuel's emulators, using **rollback** (the same idea
 as GGPO, used by fighting games). Up to 4 players. The emulator only sends
 button presses over the internet, never video or sound, so it uses almost
@@ -187,3 +189,13 @@ don't use the server at all once connected.
    `Emulator`, add a lobby screen, check it's deterministic (two copies
    running the same inputs must give the same `state_hash`).
 2. Then **Mode7**.
+
+## How it's made
+
+**Samuel is the author.** fROM0 and everything in it are his ideas: which consoles to build and in what order, the rules (every accuracy test must pass, a clean-room BIOS, no ROMs in the repo, sharp pixels, own-view netplay), the features, and the design. He reviews the results and catches the bugs.
+
+The code is written with **[Claude Code](https://claude.com/claude-code)** (AI coding agents) working under his rules. A change only lands when the full test suite passes in a clean copy of the code. For the whole mission, see the **[fROM0 README](https://github.com/SamuelArther/fROM0#readme)**.
+
+---
+
+© fROM0, Samuel Arther 2026
