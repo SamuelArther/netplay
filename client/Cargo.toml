@@ -1,0 +1,11 @@
+[package]
+name = "netplay"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha1_smol = "1.0.1"
+tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }

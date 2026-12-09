@@ -1,0 +1,3 @@
+client/target/
+node_modules/
+.env
