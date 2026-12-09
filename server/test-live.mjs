@@ -7,7 +7,9 @@
 const BASE = process.argv[2] || "https://netplay.sambonius.net";
 const WS = BASE.replace(/^http/, "ws");
 const GAME = "a".repeat(40);
-const hello = (name, game = GAME) => ({ t: "hello", protocol: 1, emu: "testemu", version: "1.0", game, input_size: 2, name });
+// NETPLAY_TEST_KEY lets test runs skip the one-game-per-15-minutes limit.
+const PASS = process.env.NETPLAY_TEST_KEY;
+const hello = (name, game = GAME) => ({ t: "hello", protocol: 1, emu: "testemu", version: "1.0", game, input_size: 2, name, ...(PASS ? { pass: PASS } : {}) });
 
 let failures = 0;
 const ok = (cond, what) => { console.log(`${cond ? "PASS" : "FAIL"}  ${what}`); if (!cond) failures++; };
@@ -87,5 +89,30 @@ const st = await guest.next(isT("start"));
 ok(st.players.length === 2 && st.config.input_delay === 2, "start reaches the guest with the host's settings");
 
 for (const w of [host, guest, bad, none]) { try { w.close(); } catch (_) {} }
+
+// The 15-minute limit. Off by default because it really uses up THIS
+// computer's one game for the next 15 minutes: NETPLAY_TEST_LIMIT=1 to run it.
+if (process.env.NETPLAY_TEST_LIMIT === "1") {
+  const plain = (name) => ({ t: "hello", protocol: 1, emu: "testemu", version: "1.0", game: GAME, input_size: 2, name });
+  const h1 = await open(`${WS}/create`);
+  const c1 = (await h1.next(isT("room"))).code;
+  h1.json(plain("Host"));
+  const w1 = await h1.next((m) => isT("welcome")(m) || isT("error")(m));
+  if (w1.t === "error") {
+    ok(w1.code === "too_soon", `already limited from an earlier run: "${w1.msg}"`);
+  } else {
+    const g1 = await open(`${WS}/join/${c1}`);
+    g1.json(plain("Guest"));
+    await h1.next(isT("joined"));
+    h1.json({ t: "start", config: {} });
+    ok((await g1.next(isT("start"))).t === "start", "first game without a pass starts");
+    const h2 = await open(`${WS}/create`);
+    await h2.next(isT("room"));
+    h2.json(plain("Host"));
+    const e2 = await h2.next((m) => isT("welcome")(m) || isT("error")(m));
+    ok(e2.t === "error" && e2.code === "too_soon" && /1[45] minutes/.test(e2.msg), `a second game right away is refused: "${e2.msg}"`);
+    for (const w of [h1, g1, h2]) { try { w.close(); } catch (_) {} }
+  }
+}
 console.log(failures ? `${failures} FAILED` : "all live server checks passed");
 process.exit(failures ? 1 : 0);

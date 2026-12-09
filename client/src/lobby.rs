@@ -231,7 +231,7 @@ impl Lobby {
             _ => None,
         })?;
 
-        sig.send_json(&json!({
+        let mut hello = json!({
             "t": "hello",
             "protocol": PROTOCOL,
             "emu": game.emu,
@@ -239,7 +239,13 @@ impl Lobby {
             "game": game.sha1,
             "input_size": game.input_size,
             "name": opts.name,
-        }));
+        });
+        // Developers' test runs carry a pass so they don't use up the
+        // one-game-per-15-minutes limit. Players never set this.
+        if let Ok(pass) = std::env::var("NETPLAY_TEST_KEY") {
+            hello["pass"] = json!(pass);
+        }
+        sig.send_json(&hello);
         let (slot, players, room_game) = wait_for(&sig, opts.timeout, "the welcome", |ev| match ev {
             ServerEvent::Welcome { slot, players, game, .. } => Some((slot, players, game)),
             _ => None,

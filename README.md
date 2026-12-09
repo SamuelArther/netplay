@@ -169,6 +169,17 @@ it never reads below about 17 ms even on the same computer.
 Cloudflare token from the environment; it's never written to a file).
 `node server/test-live.mjs` checks the live server.
 
+**Limits, to keep it free** (Samuel's rule): each person (internet address) can
+start **one online game every 15 minutes**, and make at most 10 rooms every 15
+minutes. A player who's too soon gets a `too_soon` error saying how many minutes
+are left. The limits live in a small `Limits` Durable Object per address that
+forgets everything after 15 quiet minutes. The server runs on Cloudflare's free
+plan, so it can never cost money; past the free limits it just stops answering.
+Test runs skip the 15-minute rule with a secret pass (`NETPLAY_TEST_KEY`, kept
+only in Cloudflare and a local environment variable, never in this repo).
+`NETPLAY_TEST_LIMIT=1 node server/test-live.mjs` also checks the limit itself
+(it uses up your own game for 15 minutes).
+
 Protocol: JSON text messages for control (`hello`, `signal`, `start`, `ping`
 from clients; `room`, `welcome`, `joined`, `left`, `signal`, `start`,
 `error`, `pong` from the server). Binary messages are relayed game packets:

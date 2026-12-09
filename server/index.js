@@ -17,6 +17,9 @@
 //   GET  /create  (WebSocket) reserve a code AND join it as the host
 //   GET  /join/OREO-4827 (WebSocket) join an existing room
 //
+// Limits (to stay free): one game START every 15 minutes per internet address,
+// and at most 10 new rooms per 15 minutes per address. Errors: too_soon, 429.
+//
 // Messages on the WebSocket:
 //   Text messages are JSON "control" messages (see README.md).
 //   Binary messages are relayed game packets:
@@ -27,6 +30,13 @@ const PROTOCOL = 1;
 const MAX_PLAYERS = 4;
 const UNUSED_ROOM_MS = 10 * 60 * 1000; // a reserved code nobody uses expires after 10 minutes
 const EMPTY_ROOM_MS = 2 * 60 * 1000; // a room everyone left is wiped after 2 minutes
+
+// Limits that keep the server on Cloudflare's free plan (Samuel's rule):
+//   * each person (internet address) can START one online game every 15 minutes
+//   * each person can make at most 10 rooms every 15 minutes (stops code spam)
+const START_EVERY_MS = 15 * 60 * 1000;
+const CREATE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_CREATES = 10;
 
 // Fun words for room codes. Short, easy to say out loud, no look-alikes.
 const WORDS = [
@@ -53,6 +63,37 @@ function makeCode() {
   return `${word}-${num}`;
 }
 
+function limiter(env, ip) {
+  return env.LIMITS.get(env.LIMITS.idFromName(ip || "unknown"));
+}
+
+function minutes(ms) {
+  const m = Math.max(1, Math.ceil(ms / 60000));
+  return `${m} minute${m === 1 ? "" : "s"}`;
+}
+
+function tooSoonMsg(waitMs) {
+  return `You can start another online game in ${minutes(waitMs)}. (fROM0 netplay is free, so each person gets one new game every 15 minutes.)`;
+}
+
+// The player's internet address, as Cloudflare saw it. Never trust a client header for this.
+function clientIp(req) {
+  return req.headers.get("cf-connecting-ip") || "unknown";
+}
+
+// Pass the address on to the room in a header only the Worker sets.
+function withIp(url, req) {
+  const r = new Request(url, req);
+  const h = new Headers(r.headers);
+  h.set("x-np-ip", clientIp(req));
+  return new Request(r, { headers: h });
+}
+
+async function createAllowed(env, req) {
+  const res = await limiter(env, clientIp(req)).fetch("https://limits/create", { method: "POST" });
+  return res.status === 200;
+}
+
 function roomStub(env, code) {
   return env.ROOMS.get(env.ROOMS.idFromName(code));
 }
@@ -77,20 +118,22 @@ export default {
     }
 
     if (path === "/rooms" && req.method === "POST") {
+      if (!(await createAllowed(env, req))) return json({ error: "too many rooms, wait a few minutes" }, 429);
       return json({ code: await claimCode(env) });
     }
 
     if (path === "/create") {
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "use a WebSocket" }, 426);
+      if (!(await createAllowed(env, req))) return json({ error: "too many rooms, wait a few minutes" }, 429);
       const code = await claimCode(env);
-      return roomStub(env, code).fetch(new Request(`https://room/connect?code=${code}`, req));
+      return roomStub(env, code).fetch(withIp(`https://room/connect?code=${code}`, req));
     }
 
     const m = path.match(/^\/join\/([A-Za-z]+-\d{4})$/);
     if (m) {
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "use a WebSocket" }, 426);
       const code = m[1].toUpperCase();
-      return roomStub(env, code).fetch(new Request(`https://room/connect?code=${code}`, req));
+      return roomStub(env, code).fetch(withIp(`https://room/connect?code=${code}`, req));
     }
 
     return json({ error: "not found" }, 404);
@@ -126,7 +169,7 @@ export class Room {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ slot: null, name: null });
+      server.serializeAttachment({ slot: null, name: null, ip: req.headers.get("x-np-ip") || "unknown", exempt: false });
 
       if (!(await this.ctx.storage.get("claimed"))) {
         // Accept then immediately explain, so the player sees a real message
@@ -168,6 +211,12 @@ export class Room {
 
   playerList() {
     return this.players().map(([, i]) => ({ slot: i.slot, name: i.name })).sort((a, b) => a.slot - b.slot);
+  }
+
+  // How long this address has to wait before starting another game (0 = can start now).
+  async waitFor(ip) {
+    const res = await limiter(this.env, ip).fetch("https://limits/wait");
+    return Number(await res.text()) || 0;
   }
 
   fail(ws, code, msg) {
@@ -219,6 +268,17 @@ export class Room {
       case "start": {
         if (me.slot !== 0) return this.sendTo(ws, { t: "error", code: "not_host", msg: "Only the host can start the game." });
         if (await this.ctx.storage.get("started")) return;
+        // One new game every 15 minutes per person: check everyone first, then count it for everyone.
+        const ips = [...new Set(this.players().filter(([, i]) => !i.exempt).map(([, i]) => i.ip))];
+        for (const ip of ips) {
+          const wait = await this.waitFor(ip);
+          if (wait > 0) {
+            const who = this.players().find(([, i]) => i.ip === ip && !i.exempt);
+            const name = who ? who[1].name : "Someone";
+            return this.broadcast({ t: "error", code: "too_soon", msg: `${name} just played. ${tooSoonMsg(wait)}` });
+          }
+        }
+        for (const ip of ips) await limiter(this.env, ip).fetch("https://limits/start", { method: "POST" });
         await this.ctx.storage.put("started", true);
         // The host picks the settings everyone will use (input delay etc).
         this.broadcast({ t: "start", players: this.playerList(), config: msg.config ?? {} });
@@ -246,6 +306,13 @@ export class Room {
 
     if (await this.ctx.storage.get("started")) {
       return this.fail(ws, "started", "That game already started. Ask the host to make a new room.");
+    }
+
+    // Test runs carry a secret pass so they don't use up anyone's 15 minutes.
+    const exempt = !!(this.env.TEST_KEY && msg.pass === this.env.TEST_KEY);
+    if (!exempt) {
+      const wait = await this.waitFor(me.ip);
+      if (wait > 0) return this.fail(ws, "too_soon", tooSoonMsg(wait));
     }
 
     let game = await this.ctx.storage.get("game");
@@ -276,7 +343,7 @@ export class Room {
     if (slot >= MAX_PLAYERS) return this.fail(ws, "full", "That room is full (4 players max).");
 
     const name = clean(msg.name, 20) || `Player ${slot + 1}`;
-    ws.serializeAttachment({ slot, name });
+    ws.serializeAttachment({ slot, name, ip: me.ip || "unknown", exempt });
 
     // Someone is here, so the "unused code" timer no longer applies.
     await this.ctx.storage.deleteAlarm();
@@ -296,7 +363,7 @@ export class Room {
 
   async leave(ws) {
     const me = ws.deserializeAttachment();
-    ws.serializeAttachment({ slot: null, name: null });
+    ws.serializeAttachment({ slot: null, name: null, ip: me?.ip || "unknown", exempt: false });
     if (me && me.slot !== null) {
       this.broadcast({ t: "left", slot: me.slot, name: me.name }, ws);
       const started = await this.ctx.storage.get("started");
@@ -315,5 +382,49 @@ export class Room {
     // Nobody here? Forget the room completely so the code can be reused.
     const open = this.ctx.getWebSockets().filter((w) => w.readyState === 1);
     if (open.length === 0) await this.ctx.storage.deleteAll();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// One Limits object per internet address. It remembers when that address last
+// started a game and when it made its recent rooms, so the free plan's daily
+// limits can't be used up by one person or a spammer.
+// ---------------------------------------------------------------------------
+export class Limits {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  async fetch(req) {
+    const path = new URL(req.url).pathname;
+    const now = Date.now();
+
+    if (path === "/wait") {
+      const last = (await this.ctx.storage.get("lastStart")) || 0;
+      return new Response(String(Math.max(0, last + START_EVERY_MS - now)));
+    }
+
+    if (path === "/start") {
+      await this.ctx.storage.put("lastStart", now);
+      await this.ctx.storage.setAlarm(now + Math.max(START_EVERY_MS, CREATE_WINDOW_MS));
+      return new Response("ok");
+    }
+
+    if (path === "/create") {
+      const recent = ((await this.ctx.storage.get("creates")) || []).filter((t) => t > now - CREATE_WINDOW_MS);
+      if (recent.length >= MAX_CREATES) return new Response("too many", { status: 429 });
+      recent.push(now);
+      await this.ctx.storage.put("creates", recent);
+      await this.ctx.storage.setAlarm(now + Math.max(START_EVERY_MS, CREATE_WINDOW_MS));
+      return new Response("ok");
+    }
+
+    return new Response("not found", { status: 404 });
+  }
+
+  async alarm() {
+    // Nothing recent left to remember: forget this address entirely.
+    await this.ctx.storage.deleteAll();
   }
 }
